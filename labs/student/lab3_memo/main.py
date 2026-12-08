@@ -19,6 +19,7 @@
   python check_lab.py
 =====================================================================
 """
+
 import os
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -81,9 +82,11 @@ class Memo(Base):
     __tablename__ = "memo"
     id = Column(Integer, primary_key=True, index=True)
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    title = Column(String(100))
-    content = Column(String(1000))
+    title = Column(String(100), nullable=False)
+    content = Column(String(1000), nullable=False)
     # TODO: user_id 외래 키, nullable=False, relationship 추가
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    user = relationship("User")
 
 
 class MemoCreate(BaseModel):
@@ -126,15 +129,25 @@ def get_db():
 # ---------------------------------------------------------------
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    raise NotImplementedError("STEP 2: 세션의 username 으로 User 를 찾아 return")
+    # raise NotImplementedError("STEP 2: 세션의 username 으로 User 를 찾아 return")
+    username = request.session.get("username")
+    if not username:
+        raise HTTPException(status_code=401, detail="Not authorized")
+    user = db.query(User).filter(User.username == username).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
 
 
 # 회원가입 · 로그인 · 로그아웃 (LAB 2 와 동일)
 @app.post("/signup")
 def signup(signup_data: UserCreate, db: Session = Depends(get_db)):
     hashed_password = get_password_hash(signup_data.password)
-    new_user = User(username=signup_data.username, email=signup_data.email,
-                    hashed_password=hashed_password)
+    new_user = User(
+        username=signup_data.username,
+        email=signup_data.email,
+        hashed_password=hashed_password,
+    )
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
@@ -162,10 +175,18 @@ async def logout(request: Request):
 #   Memo(user_id=user.id, title=..., content=...) 로 저장
 # ---------------------------------------------------------------
 @app.post("/memos/", response_model=MemoOut)
-def create_memo(memo: MemoCreate, user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def create_memo(
+    memo: MemoCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    raise NotImplementedError("STEP 3: user_id 를 넣어 메모 저장")
+    # raise NotImplementedError("STEP 3: user_id 를 넣어 메모 저장")
+    new_memo = Memo(user_id=user.id, title=memo.title, content=memo.content)
+    db.add(new_memo)
+    db.commit()
+    db.refresh(new_memo)
+    return new_memo
 
 
 # ---------------------------------------------------------------
@@ -175,10 +196,17 @@ def create_memo(memo: MemoCreate, user: User = Depends(get_current_user),
 #   (templates/memos.html 의 TODO 도 함께 완성하세요)
 # ---------------------------------------------------------------
 @app.get("/memos/")
-def list_memos(request: Request, user: User = Depends(get_current_user),
-               db: Session = Depends(get_db)):
+def list_memos(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    raise NotImplementedError("STEP 4: 내 메모만 조회해서 memos.html 로 렌더링")
+    # raise NotImplementedError("STEP 4: 내 메모만 조회해서 memos.html 로 렌더링")
+    memos = db.query(Memo).filter(Memo.user_id == user.id).all()
+    return templates.TemplateResponse(
+        request, "memos.html", {"request": request, "memos": memos}
+    )
 
 
 # ---------------------------------------------------------------
@@ -187,22 +215,45 @@ def list_memos(request: Request, user: User = Depends(get_current_user),
 #   → 남의 메모 id 를 넣어도 None → 404  (존재 여부조차 알려 주지 않음)
 # ---------------------------------------------------------------
 @app.put("/memos/{memo_id}", response_model=MemoOut)
-def update_memo(memo_id: int, memo: MemoUpdate, user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def update_memo(
+    memo_id: int,
+    memo: MemoUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    raise NotImplementedError("STEP 5: 내 메모에서 찾아 수정")
+    # raise NotImplementedError("STEP 5: 내 메모에서 찾아 수정")
+    db_memo = db.query(Memo).filter(Memo.id == memo_id, Memo.user_id == user.id).first()
+    if db_memo is None:
+        raise HTTPException(status_code=404, detail="메모를 찾을 수 없습니다")
+    if memo.title is not None:
+        db_memo.title = memo.title
+    if memo.content is not None:
+        db_memo.content = memo.content
+    db.commit()
+    db.refresh(db_memo)
+    return db_memo
 
 
 @app.delete("/memos/{memo_id}")
-def delete_memo(memo_id: int, user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def delete_memo(
+    memo_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     # ===== TODO: 이 부분을 완성하세요 (위 설명의 순서를 따라가세요) =====
-    raise NotImplementedError("STEP 5: 내 메모에서 찾아 삭제")
+    # raise NotImplementedError("STEP 5: 내 메모에서 찾아 삭제")
+    db_memo = db.query(Memo).filter(Memo.id == memo_id, Memo.user_id == user.id).first()
+    if db_memo is None:
+        raise HTTPException(status_code=404, detail="메모를 찾을 수 없습니다")
+    db.delete(db_memo)
+    db.commit()
+    return {"message": "메모가 삭제되었습니다"}
 
 
 @app.get("/")
 async def read_root(request: Request):
-    return templates.TemplateResponse(request, "home.html", {"app_name": "마이 메모 앱"})
+    return templates.TemplateResponse(
+        request, "home.html", {"app_name": "마이 메모 앱"}
+    )
 
 
 @app.get("/about")
